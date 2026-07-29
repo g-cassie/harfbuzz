@@ -12,6 +12,15 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .@"enable-libpng" = true,
     });
+
+    // Re-export the freetype module these bindings were built against, so a
+    // consumer that also uses freetype directly can reach it through us rather
+    // than declaring its own dependency. Declaring it separately means pinning
+    // the same version twice and repeating these options exactly; get either
+    // wrong and freetype's sources land in two distinct modules, which is a
+    // hard error ("file exists in multiple modules").
+    b.modules.put(b.graph.arena, b.dupe("freetype"), freetype.module("freetype")) catch @panic("OOM");
+
     const upstream = b.dependency("harfbuzz", .{});
 
     // The bindings' @cImport has to agree with the backends this build
