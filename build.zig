@@ -1,4 +1,5 @@
 const std = @import("std");
+const Translator = @import("translate_c").Translator;
 
 pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
@@ -21,8 +22,8 @@ pub fn build(b: *std.Build) !void {
     // pinning the same version twice and repeating these options exactly; get
     // either wrong and freetype's sources land in two distinct modules, which is
     // a hard error ("file exists in multiple modules").
-    const freetype_c = b.addTranslateC(.{
-        .root_source_file = freetype.path("freetype-zig.h"),
+    const freetype_c: Translator = .init(b.dependency("translate_c", .{}), .{
+        .c_source_file = freetype.path("freetype-zig.h"),
         .target = target,
         .optimize = optimize,
     });
@@ -32,7 +33,7 @@ pub fn build(b: *std.Build) !void {
         .root_source_file = b.path("freetype/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "freetype_c", .module = freetype_c.createModule() }},
+        .imports = &.{.{ .name = "freetype_c", .module = freetype_c.mod }},
     });
     freetype_module.linkLibrary(freetype.artifact("freetype"));
 
@@ -44,8 +45,8 @@ pub fn build(b: *std.Build) !void {
         "#include <hb.h>\n#include <hb-ft.h>\n#include <hb-coretext.h>\n"
     else
         "#include <hb.h>\n#include <hb-ft.h>\n");
-    const harfbuzz_c = b.addTranslateC(.{
-        .root_source_file = harfbuzz_h,
+    const harfbuzz_c: Translator = .init(b.dependency("translate_c", .{}), .{
+        .c_source_file = harfbuzz_h,
         .target = target,
         .optimize = optimize,
     });
@@ -59,7 +60,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .imports = &.{
             .{ .name = "freetype", .module = freetype_module },
-            .{ .name = "harfbuzz_c", .module = harfbuzz_c.createModule() },
+            .{ .name = "harfbuzz_c", .module = harfbuzz_c.mod },
         },
     });
 
@@ -142,6 +143,6 @@ pub fn build(b: *std.Build) !void {
 /// `wcscat_s` wrappers under --release=safe, failing the compile; at level 0
 /// the headers skip them. Only the translation sees this: the C libraries
 /// keep their own flags.
-fn disableCFortify(tc: *std.Build.Step.TranslateC) void {
+fn disableCFortify(tc: Translator) void {
     tc.defineCMacro("_FORTIFY_SOURCE", "0");
 }
