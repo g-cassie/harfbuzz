@@ -231,7 +231,7 @@ pub const Feature = extern struct {
             @intCast(str.len),
             &f,
         ) > 0)
-            @bitCast(f)
+            @as(*const Feature, @ptrCast(&f)).*
         else
             null;
     }
