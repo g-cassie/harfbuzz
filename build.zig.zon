@@ -2,7 +2,7 @@
     .name = .harfbuzz,
     .version = "14.1.0",
     .fingerprint = 0xbd60917c02559d22,
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.1",
     .paths = .{
         "LICENSE",
         "blob.zig",
