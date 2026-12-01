@@ -15,6 +15,7 @@
         "face.zig",
         "font.zig",
         "freetype.zig",
+        "freetype",
         "main.zig",
         "shape.zig",
         "version.zig",

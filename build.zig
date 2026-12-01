@@ -13,28 +13,53 @@ pub fn build(b: *std.Build) !void {
         .@"enable-libpng" = true,
     });
 
-    // Re-export the freetype module these bindings were built against, so a
-    // consumer that also uses freetype directly can reach it through us rather
-    // than declaring its own dependency. Declaring it separately means pinning
-    // the same version twice and repeating these options exactly; get either
-    // wrong and freetype's sources land in two distinct modules, which is a
-    // hard error ("file exists in multiple modules").
-    b.modules.put(b.graph.arena, b.dupe("freetype"), freetype.module("freetype")) catch @panic("OOM");
+    // The freetype module is ours: upstream's Zig bindings (freetype/, copied
+    // from allyourcodebase/freetype) over our own translation of its headers,
+    // since Zig 0.17 drops the @cImport upstream's c.zig relied on. It is
+    // exported so a consumer that also uses freetype directly reaches it through
+    // us rather than declaring its own dependency. Declaring it separately means
+    // pinning the same version twice and repeating these options exactly; get
+    // either wrong and freetype's sources land in two distinct modules, which is
+    // a hard error ("file exists in multiple modules").
+    const freetype_c = b.addTranslateC(.{
+        .root_source_file = freetype.path("freetype-zig.h"),
+        .target = target,
+        .optimize = optimize,
+    });
+    freetype_c.addIncludePath(freetype.artifact("freetype").getEmittedIncludeTree());
+    disableCFortify(freetype_c);
+    const freetype_module = b.addModule("freetype", .{
+        .root_source_file = b.path("freetype/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "freetype_c", .module = freetype_c.createModule() }},
+    });
+    freetype_module.linkLibrary(freetype.artifact("freetype"));
 
     const upstream = b.dependency("harfbuzz", .{});
 
-    // The bindings' @cImport has to agree with the backends this build
-    // actually compiles in, so the build options reach c.zig as a module.
-    const config = b.addOptions();
-    config.addOption(bool, "coretext", coretext_enabled);
+    // The bindings have to agree with the backends this build actually
+    // compiles in: hb-coretext.h only with -Denable-coretext.
+    const harfbuzz_h = b.addWriteFiles().add("harfbuzz-zig.h", if (coretext_enabled)
+        "#include <hb.h>\n#include <hb-ft.h>\n#include <hb-coretext.h>\n"
+    else
+        "#include <hb.h>\n#include <hb-ft.h>\n");
+    const harfbuzz_c = b.addTranslateC(.{
+        .root_source_file = harfbuzz_h,
+        .target = target,
+        .optimize = optimize,
+    });
+    harfbuzz_c.addIncludePath(upstream.path("src"));
+    harfbuzz_c.addIncludePath(freetype.artifact("freetype").getEmittedIncludeTree());
+    disableCFortify(harfbuzz_c);
 
     const module = b.addModule("harfbuzz", .{
         .root_source_file = b.path("main.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
-            .{ .name = "freetype", .module = freetype.module("freetype") },
-            .{ .name = "config", .module = config.createModule() },
+            .{ .name = "freetype", .module = freetype_module },
+            .{ .name = "harfbuzz_c", .module = harfbuzz_c.createModule() },
         },
     });
 
@@ -49,7 +74,6 @@ pub fn build(b: *std.Build) !void {
         }),
     });
     lib.root_module.addIncludePath(upstream.path("src"));
-    module.addIncludePath(upstream.path("src"));
 
     const freetype_dep = b.dependency("freetype", .{
         .target = target,
@@ -57,7 +81,6 @@ pub fn build(b: *std.Build) !void {
         .@"enable-libpng" = true,
     });
     lib.root_module.linkLibrary(freetype_dep.artifact("freetype"));
-    module.addIncludePath(freetype_dep.builder.dependency("freetype", .{}).path("include"));
 
     var flags: std.ArrayList([]const u8) = .empty;
     defer flags.deinit(b.allocator);
@@ -113,4 +136,12 @@ pub fn build(b: *std.Build) !void {
         const test_step = b.step("test", "Run tests");
         test_step.dependOn(&tests_run.step);
     }
+}
+
+/// Zig 0.16's translate-c emits an unused local for glibc/mingw's fortified
+/// `wcscat_s` wrappers under --release=safe, failing the compile; at level 0
+/// the headers skip them. Only the translation sees this: the C libraries
+/// keep their own flags.
+fn disableCFortify(tc: *std.Build.Step.TranslateC) void {
+    tc.defineCMacro("_FORTIFY_SOURCE", "0");
 }
