@@ -28,7 +28,6 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
     });
     freetype_c.addIncludePath(freetype.artifact("freetype").getEmittedIncludeTree());
-    disableCFortify(freetype_c);
     const freetype_module = b.addModule("freetype", .{
         .root_source_file = b.path("freetype/main.zig"),
         .target = target,
@@ -52,7 +51,6 @@ pub fn build(b: *std.Build) !void {
     });
     harfbuzz_c.addIncludePath(upstream.path("src"));
     harfbuzz_c.addIncludePath(freetype.artifact("freetype").getEmittedIncludeTree());
-    disableCFortify(harfbuzz_c);
 
     const module = b.addModule("harfbuzz", .{
         .root_source_file = b.path("main.zig"),
@@ -137,12 +135,4 @@ pub fn build(b: *std.Build) !void {
         const test_step = b.step("test", "Run tests");
         test_step.dependOn(&tests_run.step);
     }
-}
-
-/// Zig 0.16's translate-c emits an unused local for glibc/mingw's fortified
-/// `wcscat_s` wrappers under --release=safe, failing the compile; at level 0
-/// the headers skip them. Only the translation sees this: the C libraries
-/// keep their own flags.
-fn disableCFortify(tc: Translator) void {
-    tc.defineCMacro("_FORTIFY_SOURCE", "0");
 }
